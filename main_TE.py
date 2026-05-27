@@ -65,18 +65,24 @@ def main(args):
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
 
+    # v2-publication: honor --device / --cuda-index instead of hardcoding cuda:1.
+    # The v1 thesis code pinned cuda:1 unconditionally, which broke single-GPU
+    # hosts and silently overrode the user's --device choice.
     if args.device == "cuda" and torch.cuda.is_available():
-        print("Using CUDA\n")
-        args.device = torch.device("cuda:1")
-        # torch.cuda.manual_seed_all(args.seed)
+        cuda_index = getattr(args, "cuda_index", 0)
+        if cuda_index >= torch.cuda.device_count():
+            raise RuntimeError(
+                f"--cuda-index {cuda_index} requested but only "
+                f"{torch.cuda.device_count()} device(s) visible"
+            )
+        args.device = torch.device(f"cuda:{cuda_index}")
         torch.cuda.manual_seed(args.seed)
         torch.backends.cudnn.deterministic = True
         torch.backends.cudnn.benchmark = False
-        print('Using Cuda Devices')
-        print(torch.cuda.device_count())
-        print(torch.cuda.get_device_name())
+        print(f"Using {args.device} ({torch.cuda.get_device_name(cuda_index)})")
+        print(f"Visible CUDA devices: {torch.cuda.device_count()}")
     else:
-        print("Using CPU\n")
+        print("Using CPU")
         args.device = torch.device("cpu")
 
     #########################
@@ -249,6 +255,12 @@ if __name__ == "__main__":
         choices=['cuda', 'cpu'],
         default='cuda',
         type=str)
+    parser.add_argument(
+        '--cuda-index',
+        dest='cuda_index',
+        default=0,
+        type=int,
+        help='Which CUDA device to use when --device=cuda (default: 0)')
     parser.add_argument(
         '--exp',
         default='test',
